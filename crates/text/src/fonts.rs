@@ -274,8 +274,6 @@ fn info_from(n: FaceNames, data: FaceData, origin: &'static str) -> FaceInfo {
 /// A loaded (or loadable) face.
 pub struct Face {
     pub id: FaceId,
-    /// Unlike `id`, never given to another face: what drawings of its glyphs are cached by.
-    pub(crate) serial: u64,
     pub info: FaceInfo,
     bytes: OnceLock<Option<FaceBytes>>,
     shaper: OnceLock<harfrust::ShaperData>,
@@ -313,8 +311,7 @@ pub struct VMetrics {
 
 impl Face {
     fn new(id: FaceId, info: FaceInfo) -> Self {
-        static SERIAL: AtomicU64 = AtomicU64::new(0);
-        Self { id, serial: SERIAL.fetch_add(1, Ordering::Relaxed), info, bytes: OnceLock::new(), shaper: OnceLock::new() }
+        Self { id, info, bytes: OnceLock::new(), shaper: OnceLock::new() }
     }
 
     fn bytes(&self) -> Option<&[u8]> {

@@ -39,16 +39,6 @@ struct Steps {
     peaks: Option<Peaks>,
 }
 
-#[derive(Default)]
-struct Steps {
-    /// The newest step, until the mixing thread takes it.
-    next: Option<Mix>,
-    /// Whether a thread mixes; it ends under the lock, so no step is left behind.
-    mixing: bool,
-    /// The levels at the newest step, until the meters take them.
-    peaks: Option<Peaks>,
-}
-
 impl StepMeters {
     /// Whether the meters show the frame stepped to; `dt` is the time since the last call. Not any more once the
     /// playhead left `place` some other way.
