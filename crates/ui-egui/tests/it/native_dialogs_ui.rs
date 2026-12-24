@@ -641,8 +641,8 @@ fn the_folder_of_each_kind_of_dialog_is_kept_for_the_next_start() {
     let mut d = PanelsDriver::answering(session, answers);
     d.ok("ui.menu.invoke", json!({"id": "file.import"}));
     d.frames(3);
-    let files = Host::try_of_ctx(&d.harness.ctx).unwrap().files();
-    files.pick(PickRequest::folder("exportLocation"));
+    let host = Host::try_of_ctx(&d.harness.ctx).unwrap();
+    host.files().pick(PickRequest::folder("exportLocation"));
     d.frames(3);
     d.ok("ui.menu.invoke", json!({"id": "file.open"}));
     d.frames(3);
