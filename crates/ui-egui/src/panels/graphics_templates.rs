@@ -242,10 +242,11 @@ fn browse(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             .show(ui)
             .clicked();
         remove = Button::new(tl!("Remove").to_string()).enabled(user).automation_key("gfxTemplates.remove").show(ui).clicked();
-        if let Some(entry) = selected_entry {
-            Text::new(tlf!("{n} editable properties", n = entry.template.controls.len())).shade(Shade::Faint).show(ui);
-        }
     });
+    // under the buttons, so their names stay whole in a narrow panel
+    if let Some(entry) = selected_entry {
+        Text::new(tlf!("{n} editable properties", n = entry.template.controls.len())).shade(Shade::Faint).show(ui);
+    }
     if install && let Some(Err(error)) = route(app, ui.ctx(), "graphics.template.install", &json!({})) {
         app.ui.status = error;
     }
