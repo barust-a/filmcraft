@@ -56,7 +56,7 @@ mod tests {
         let mut seen = Vec::new();
         for focused in [true, true, false, true] {
             let input = egui::RawInput { focused, ..Default::default() };
-            let _ = ctx.run_ui(input, |ui| seen.push(came_to_front(ui.ctx())));
+            ctx.run_ui(input, |ui| seen.push(came_to_front(ui.ctx()))).textures_delta.clear();
         }
         assert_eq!(seen, [true, false, false, true]);
     }
