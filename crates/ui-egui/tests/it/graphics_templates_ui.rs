@@ -217,3 +217,28 @@ fn install_refused_shows_the_reason_on_the_status_bar() {
     let msg = st["ui"]["status"].as_str().unwrap_or_default().to_lowercase();
     assert!(msg.contains("zip archive"), "the refused install left no visible reason: {:?}", st["ui"]["status"]);
 }
+
+#[test]
+fn apply_style_in_browse_restyles_the_selected_title() {
+    let mut d = Driver::demo("apply-style");
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.ok("ui.menu.invoke", json!({"id": "window.panel.EssentialGraphics"}));
+    d.exec("playhead.set", json!({"seconds": 300}));
+    let clip = d.exec("graphics.newText", json!({"text": "My words"}))["clip"].clone();
+    d.exec("timeline.select", json!({"clips": []}));
+    d.exec("playhead.set", json!({"seconds": 600}));
+    d.ok("ui.set", json!({"gfxTemplates": {"tab": "browse", "category": "Titles", "browser": {"filter": "boxed"}}}));
+    d.frames(4);
+    d.ok("ui.click", json!({"id": "gfxTemplates.item.builtin:title-boxed"}));
+    d.frames(2);
+    assert!(d.harness.get_by_label("Apply Style").accesskit_node().is_disabled(), "no title to style yet");
+    d.exec("timeline.select", json!({"clips": [clip]}));
+    d.frames(2);
+    d.shot("templates-apply-style");
+    d.ok("ui.click", json!({"id": "gfxTemplates.applyStyle"}));
+    d.frames(2);
+    let layers = d.exec("graphics.list", json!({"clip": clip}));
+    assert!(layers.to_string().contains("My words"), "{layers}");
+    assert!(layers.to_string().contains("SemiBold"), "{layers}");
+    assert_eq!(d.clips_named("Title – Boxed"), Vec::<u64>::new(), "no new graphic");
+}
