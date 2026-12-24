@@ -224,7 +224,7 @@ fn apply_style_in_browse_restyles_the_selected_title() {
     d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
     d.ok("ui.menu.invoke", json!({"id": "window.panel.EssentialGraphics"}));
     d.exec("playhead.set", json!({"seconds": 300}));
-    let clip = d.exec("graphics.newText", json!({"text": "My words"}))["clip"].clone();
+    let clip = d.exec("graphics.newText", json!({"text": "My words"}))["clip"].as_u64().unwrap();
     d.exec("timeline.select", json!({"clips": []}));
     d.exec("playhead.set", json!({"seconds": 600}));
     d.ok("ui.set", json!({"gfxTemplates": {"tab": "browse", "category": "Titles", "browser": {"filter": "boxed"}}}));
@@ -237,8 +237,10 @@ fn apply_style_in_browse_restyles_the_selected_title() {
     d.shot("templates-apply-style");
     d.ok("ui.click", json!({"id": "gfxTemplates.applyStyle"}));
     d.frames(2);
-    let layers = d.exec("graphics.list", json!({"clip": clip}));
-    assert!(layers.to_string().contains("My words"), "{layers}");
-    assert!(layers.to_string().contains("SemiBold"), "{layers}");
+    let sequence = d.harness.state().session.active_sequence().unwrap();
+    let (_, item) = sequence.find_item(filmcraft_project::ClipId(clip)).unwrap();
+    let text = item.effects.iter().find(|effect| effect.effect == "graphic_text").unwrap();
+    assert_eq!(text.param("text").unwrap().value, filmcraft_project::ParamValue::Text("My words".into()));
+    assert_eq!(text.param("background").unwrap().value, filmcraft_project::ParamValue::Bool(true));
     assert_eq!(d.clips_named("Title – Boxed"), Vec::<u64>::new(), "no new graphic");
 }
