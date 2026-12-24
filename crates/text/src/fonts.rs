@@ -146,7 +146,7 @@ pub struct DirectorySource {
 }
 
 impl DirectorySource {
-    /// The platform's standard font folders, and the one the suite installs fonts in.
+    /// The platform's standard font folders.
     pub fn system() -> Self {
         let mut dirs: Vec<PathBuf> = Vec::new();
         let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -175,7 +175,6 @@ impl DirectorySource {
                 dirs.push(h.join(".fonts"));
             }
         }
-        dirs.extend(craft::font_catalog::font_store_dir(&craft::font_catalog::FontEnv::from_process()));
         Self { dirs }
     }
 }
