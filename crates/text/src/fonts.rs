@@ -1026,7 +1026,7 @@ mod tests {
         };
         let style = crate::TextStyle { family: "Chgfn".into(), style: "Italic".into(), ..Default::default() };
         let draw = || {
-            let glyph = crate::layout("a", &style, &Default::default()).lines[0].glyphs[0];
+            let glyph = crate::layout("a", &style, &Default::default()).glyphs[0];
             (glyph.id, crate::render::glyph_mask(&glyph, 40.0, 0.0).expect("a drawn glyph").mask.a.clone())
         };
 
@@ -1056,7 +1056,7 @@ mod tests {
             data: FaceData::File(path.clone()),
             origin: "system",
         };
-        let f = Face { id: 0, info, bytes: OnceLock::new(), shaper: OnceLock::new() };
+        let f = Face::new(0, info);
         assert!(f.covers_text("A\u{416}"));
         assert!(!f.covers_text("A\u{5d0}"));
         assert!(f.bytes.get().is_none(), "probing coverage must not cache the file");
