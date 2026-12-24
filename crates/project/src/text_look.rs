@@ -38,8 +38,8 @@ impl TextLook {
 
     fn of_layer(layer: &EffectInstance, at: Tick) -> Self {
         let mut look = Self(look_params().map(|def| (def, value_at(layer, def, at))).collect());
-        look.take_char_style(&style_of_all_characters(layer, at));
-        look.scale_lengths(full_scale(layer));
+        look.take_char_style(layer, at);
+        look.scale_lengths(scale_at(layer, at));
         look
     }
 
@@ -52,17 +52,18 @@ impl TextLook {
         self.0.iter().find(|(def, _)| def.id == "size").and_then(|(_, value)| value.as_f64()).unwrap_or(0.0)
     }
 
-    /// Gives `layer` this look, as large in the frame as the template's own title. Its words, place, scale and
-    /// keyframes of other properties stay; its characters lose the styles of their own.
-    pub fn put_on(&self, layer: &mut EffectInstance) {
+    /// Gives `layer` this look, as large in the frame as the template's own title is at the clip time `at`. Its words,
+    /// place, scale and keyframes of other properties stay; its characters lose the styles of their own.
+    pub fn put_on(&self, layer: &mut EffectInstance, at: Tick) {
         let mut look = Self(self.0.clone());
-        look.scale_lengths(1.0 / full_scale(layer));
+        look.scale_lengths(1.0 / scale_at(layer, at));
         for (def, value) in look.0 {
             layer.params.insert(def.id.to_string(), Param::new(in_range(def, value)));
         }
         if let Some(extra) = layer.layer.as_mut() {
             extra.runs.clear();
         }
+        fit_box_to_text(layer, at);
     }
 
     fn scale_lengths(&mut self, by: f64) {
@@ -75,41 +76,55 @@ impl TextLook {
         }
     }
 
-    fn take_char_style(&mut self, style: &CharStyle) {
-        let text = |v: &Option<String>| v.clone().map(ParamValue::Text);
-        let float = |v: Option<f32>| v.map(|v| ParamValue::Float(v.into()));
-        let bool = |v: Option<bool>| v.map(ParamValue::Bool);
-        let choice = |v: Option<u32>| v.map(ParamValue::Choice);
-        let color = |v: Option<[f32; 4]>| v.map(ParamValue::Color);
-        let overrides = [
-            ("font", text(&style.font)),
-            ("font_style", text(&style.font_style)),
-            ("size", float(style.size)),
-            ("fill_color", color(style.fill)),
-            // a character's own colour is never a gradient
-            ("fill_kind", choice(style.fill.map(|_| 0))),
-            ("stroke", bool(style.stroke)),
-            ("stroke_color", color(style.stroke_color)),
-            ("stroke_width", float(style.stroke_width)),
-            ("stroke_type", choice(style.stroke_type)),
-            ("stroke2", bool(style.stroke2)),
-            ("stroke2_color", color(style.stroke2_color)),
-            ("stroke2_width", float(style.stroke2_width)),
-            ("stroke2_type", choice(style.stroke2_type)),
-            ("faux_bold", bool(style.faux_bold)),
-            ("faux_italic", bool(style.faux_italic)),
-            ("underline", bool(style.underline)),
-            ("strikethrough", bool(style.strikethrough)),
-            ("tracking", float(style.tracking)),
-            ("baseline_shift", float(style.baseline_shift)),
-            ("caps", choice(style.caps)),
-        ];
-        for (id, value) in overrides {
-            if let (Some(value), Some(entry)) = (value, self.0.iter_mut().find(|(def, _)| def.id == id)) {
+    /// Takes over what the styles of all characters have in common.
+    fn take_char_style(&mut self, layer: &EffectInstance, at: Tick) {
+        let count = text_chars(layer, at);
+        let runs = layer.layer.as_ref().map_or(&[][..], |extra| &extra.runs);
+        let mut styles = range_styles(runs, count, 0, count).into_iter();
+        let Some(mut shared) = styles.next().map(|style| char_params(&style)) else { return };
+        for style in styles {
+            let other = char_params(&style);
+            shared.retain(|param| other.contains(param));
+        }
+        for (id, value) in shared {
+            if let Some(entry) = self.0.iter_mut().find(|(def, _)| def.id == id) {
                 entry.1 = value;
             }
         }
     }
+}
+
+/// The layer properties a character style sets.
+fn char_params(style: &CharStyle) -> Vec<(&'static str, ParamValue)> {
+    let text = |v: &Option<String>| v.clone().map(ParamValue::Text);
+    let float = |v: Option<f32>| v.map(|v| ParamValue::Float(v.into()));
+    let bool = |v: Option<bool>| v.map(ParamValue::Bool);
+    let choice = |v: Option<u32>| v.map(ParamValue::Choice);
+    let color = |v: Option<[f32; 4]>| v.map(ParamValue::Color);
+    let params = [
+        ("font", text(&style.font)),
+        ("font_style", text(&style.font_style)),
+        ("size", float(style.size)),
+        ("fill_color", color(style.fill)),
+        // a character's own colour is never a gradient
+        ("fill_kind", choice(style.fill.map(|_| 0))),
+        ("stroke", bool(style.stroke)),
+        ("stroke_color", color(style.stroke_color)),
+        ("stroke_width", float(style.stroke_width)),
+        ("stroke_type", choice(style.stroke_type)),
+        ("stroke2", bool(style.stroke2)),
+        ("stroke2_color", color(style.stroke2_color)),
+        ("stroke2_width", float(style.stroke2_width)),
+        ("stroke2_type", choice(style.stroke2_type)),
+        ("faux_bold", bool(style.faux_bold)),
+        ("faux_italic", bool(style.faux_italic)),
+        ("underline", bool(style.underline)),
+        ("strikethrough", bool(style.strikethrough)),
+        ("tracking", float(style.tracking)),
+        ("baseline_shift", float(style.baseline_shift)),
+        ("caps", choice(style.caps)),
+    ];
+    params.into_iter().filter_map(|(id, value)| Some((id, value?))).collect()
 }
 
 /// Whether a layer is a text layer.
@@ -126,24 +141,18 @@ fn value_at(layer: &EffectInstance, def: &ParamDef, at: Tick) -> ParamValue {
     layer.param(def.id).map_or_else(|| def.default.clone(), |param| param.value_at(at))
 }
 
-/// The style every character has; empty when parts of the text are styled differently.
-fn style_of_all_characters(layer: &EffectInstance, at: Tick) -> CharStyle {
-    let count = text_chars(layer, at);
-    let runs = layer.layer.as_ref().map_or(&[][..], |extra| &extra.runs);
-    let mut styles = range_styles(runs, count, 0, count).into_iter();
-    let first = styles.next().unwrap_or_default();
-    if styles.all(|style| style == first) { first } else { CharStyle::default() }
+/// The layer's scale as a factor; 1 while it is not shown at all.
+fn scale_at(layer: &EffectInstance, at: Tick) -> f64 {
+    let percent = layer.param("scale").and_then(|scale| scale.value_at(at).as_f64()).unwrap_or(100.0);
+    if percent.is_finite() && percent > 0.0 { percent / 100.0 } else { 1.0 }
 }
 
-/// The layer's scale as a factor; for an animated one the largest, so a title that pops in counts as fully grown.
-fn full_scale(layer: &EffectInstance) -> f64 {
-    let Some(scale) = layer.param("scale") else { return 1.0 };
-    let largest = if scale.is_animated() {
-        scale.keyframes.iter().filter_map(|key| key.value.as_f64()).fold(0.0, f64::max)
-    } else {
-        scale.value.as_f64().unwrap_or(100.0)
-    };
-    if largest.is_finite() && largest > 0.0 { largest / 100.0 } else { 1.0 }
+/// A text box as tall as its text, so larger letters don't push the last lines out. Vertical text breaks at the height.
+fn fit_box_to_text(layer: &mut EffectInstance, at: Tick) {
+    let vertical = layer.param("vertical").is_some_and(|vertical| vertical.value_at(at) == ParamValue::Bool(true));
+    if !vertical && let Some(height) = layer.params.get_mut("box_height") {
+        *height = Param::new(ParamValue::Float(0.0));
+    }
 }
 
 fn in_range(def: &ParamDef, value: ParamValue) -> ParamValue {
