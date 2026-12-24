@@ -432,6 +432,7 @@ fn apply_style(s: &mut Session, p: &Value) -> Result<Value> {
     let look = TextLook::of_template(&template, canvas).ok_or_else(|| bad(APPLY_STYLE, format!("`{}` has no text to take a style from", template.name)))?;
     let titles = titles_p(s, p)?;
     let shown = titles.iter().map(|&(clip, _)| shown_halfway(s, clip)).collect::<Result<Vec<_>>>()?;
+    let before: Vec<_> = titles.iter().map(|(clip, _)| (*clip, instance(&s.project, *clip).map(shared_part))).collect();
     register_fonts(&template);
     s.edit_sequence("Apply Template Style", |q, _, _| {
         for (&(clip, effect), &(time, scale)) in titles.iter().zip(&shown) {
@@ -443,9 +444,7 @@ fn apply_style(s: &mut Session, p: &Value) -> Result<Value> {
     let mut clips: Vec<ClipId> = titles.iter().map(|(clip, _)| *clip).collect();
     clips.dedup();
     // the other clips of a shared graphic follow these, not the other way round
-    for clip in &clips {
-        sync_source_graphics(s, Some(*clip));
-    }
+    sync_source_graphics(s, &before);
     Ok(json!({"template": template.id, "clips": clips, "titles": titles.len()}))
 }
 
