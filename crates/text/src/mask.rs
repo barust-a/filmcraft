@@ -94,41 +94,41 @@ fn edt(w: usize, h: usize, seed: impl Fn(usize) -> bool) -> Vec<(f32, u32)> {
     g
 }
 
-/// Distance from each pixel centre to the edge of the shape with this coverage, for the pixels
-/// outside it. Every pixel the shape touches counts, with the edge where its coverage puts it, so
-/// a line thinner than a pixel keeps its distances wherever it lies on the pixel grid.
-fn distance_outside(w: usize, h: usize, coverage: impl Fn(usize) -> f32) -> Vec<f32> {
-    let to_edge = |distance: f32, touched: usize| distance + 0.5 - coverage(touched);
-    // Beside a corner the nearest pixel can be barely touched and its neighbour full.
-    let around = |i: usize, touched: usize| {
-        let (x, y) = (touched % w, touched / w);
-        let distance = |u: usize, v: usize| ((i % w) as f32 - u as f32).hypot((i / w) as f32 - v as f32);
-        (y.saturating_sub(1)..(y + 2).min(h))
-            .flat_map(|v| (x.saturating_sub(1)..(x + 2).min(w)).map(move |u| (u, v)))
-            .filter(|&(u, v)| coverage(v * w + u) > 0.0)
-            .map(|(u, v)| to_edge(distance(u, v), v * w + u))
-            .fold(INF, f32::min)
+/// Distance from each pixel centre outside the shape to its edge. Every touched pixel counts, with
+/// the edge where its coverage puts it. Farther than `reach` the distance is only roughly right.
+fn distance_outside(w: usize, h: usize, reach: f32, coverage: impl Fn(usize) -> f32) -> Vec<f32> {
+    let distance_to_edge = |from: usize, touched: usize| {
+        let (dx, dy) = ((touched % w) as f32 - (from % w) as f32, (touched / w) as f32 - (from / w) as f32);
+        let ahead = |at: usize, d: f32, len: usize| at.checked_add_signed((d / dx.abs().max(dy.abs())).round() as isize).filter(|&next| next < len);
+        let behind = ahead(touched % w, dx, w).zip(ahead(touched / w, dy, h)).map_or(0.0, |(x, y)| coverage(y * w + x));
+        // The shape goes on behind this pixel and covers its far side, or it is a line inside it.
+        let edge = if behind > 0.0 { 0.5 - coverage(touched) } else { -coverage(touched) / 2.0 };
+        dx.hypot(dy) + edge
     };
-    edt(w, h, |i| coverage(i) > 0.0)
-        .into_iter()
-        .enumerate()
-        .map(|(i, (distance, touched))| {
-            let touched = touched as usize;
-            let exact = distance == 0.0 || coverage(touched) >= 1.0;
-            if exact { to_edge(distance, touched) } else { around(i, touched) }
-        })
-        .collect()
+    // Beside a corner the nearest pixel can be barely touched and its neighbour full.
+    let touched_around = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        let rows = y.saturating_sub(1)..(y + 2).min(h);
+        rows.flat_map(move |v| (x.saturating_sub(1)..(x + 2).min(w)).map(move |u| v * w + u)).filter(|&n| coverage(n) > 0.0)
+    };
+    let nearest = edt(w, h, |i| coverage(i) > 0.0);
+    let distance = |(i, (distance, touched)): (usize, (f32, u32))| match coverage(touched as usize) {
+        covered if distance == 0.0 || covered >= 1.0 || distance > reach + 2.0 => distance + 0.5 - covered,
+        _ => touched_around(touched as usize).map(|n| distance_to_edge(i, n)).fold(INF, f32::min),
+    };
+    nearest.into_iter().enumerate().map(distance).collect()
 }
 
 /// Stroke coverage of width `width` pixels around the shape in `m`.
 pub fn stroke(m: &Mask, width: f32, kind: StrokeKind) -> Mask {
-    let outside = || distance_outside(m.w, m.h, |i| m.a[i]);
-    let inside = || distance_outside(m.w, m.h, |i| 1.0 - m.a[i]);
-    let within = |reach: f32, d: f32| (reach + 0.5 - d).clamp(0.0, 1.0);
+    let reach = if kind == StrokeKind::Center { width / 2.0 } else { width };
+    let outside = || distance_outside(m.w, m.h, reach, |i| m.a[i]);
+    let inside = || distance_outside(m.w, m.h, reach, |i| 1.0 - m.a[i]);
+    let within = |d: f32| (reach + 0.5 - d).clamp(0.0, 1.0);
     let a = match kind {
-        StrokeKind::Outer => outside().iter().zip(&m.a).map(|(&d, &c)| within(width, d).max(c)).collect(),
-        StrokeKind::Inner => inside().iter().zip(&m.a).map(|(&d, &c)| within(width, d).min(c)).collect(),
-        StrokeKind::Center => outside().iter().zip(inside()).map(|(&o, i)| within(width / 2.0, o.max(i))).collect(),
+        StrokeKind::Outer => outside().iter().zip(&m.a).map(|(&d, &c)| within(d).max(c)).collect(),
+        StrokeKind::Inner => inside().iter().zip(&m.a).map(|(&d, &c)| within(d).min(c)).collect(),
+        StrokeKind::Center => outside().iter().zip(inside()).map(|(&o, i)| within(o.max(i))).collect(),
     };
     Mask { w: m.w, h: m.h, a }
 }
@@ -227,9 +227,9 @@ mod tests {
         for scale in [1.0, 0.6, 0.45, 0.25] {
             for x in [30.0, 30.2, 30.5, 30.7, 30.9] {
                 let outer = stroked_line_width(x, scale, StrokeKind::Outer);
-                assert!((outer - 21.0 * scale).abs() < 0.8, "outer {outer} at {x}, scale {scale}");
+                assert!((outer - 21.0 * scale).abs() < 0.05, "outer {outer} at {x}, scale {scale}");
                 let centre = stroked_line_width(x, scale, StrokeKind::Center);
-                assert!((centre - 11.0 * scale).abs() < 0.8, "centre {centre} at {x}, scale {scale}");
+                assert!((centre - 11.0 * scale).abs() < 0.05, "centre {centre} at {x}, scale {scale}");
             }
         }
     }
